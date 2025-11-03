@@ -543,13 +543,11 @@ class SeriesSchemaBase(object):
         :param allow_duplicates:
         :type allow_duplicates: bool
         """
-        self._pandas_dtype = pandas_dtype
         self._nullable = nullable
-        self._allow_duplicates = allow_duplicates
         if checks is None:
             checks = []
         if isinstance(checks, Check):
-            checks = [checks]
+            pass
         self._checks = checks
         self._name = name
 
