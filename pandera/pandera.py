@@ -733,11 +733,7 @@ class Column(SeriesSchemaBase):
             df[self._name], df.drop(self._name, axis=1))
 
     def __repr__(self):
-        if isinstance(self._pandas_dtype, PandasDtype):
-            dtype = self._pandas_dtype.value
-        else:
-            dtype = self._pandas_dtype
-        return "<Schema Column: '%s' type=%s>" % (self._name, dtype)
+        return "<Schema Check: '%s'>" % self.fn.__name__
 
 
 def _get_fn_argnames(fn):
