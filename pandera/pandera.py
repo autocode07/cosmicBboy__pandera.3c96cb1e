@@ -45,8 +45,8 @@ N_FAILURE_CASES = 10
 
 class Check(object):
 
-    def __init__(self, fn, element_wise=False, error=None, n_failure_cases=10,
-                 groupby=None, groups=None):
+    def __init__(self, fn, element_wise=False, error=None, n_failure_cases=
+        10, groupby=None, groups=None):
         """Check object applies function element-wise or series-wise
 
         :param callable fn: A function to check series schema. If element_wise
@@ -81,24 +81,16 @@ class Check(object):
             to the groups specified by `groups`.
         :type groups: str|list[str]|None
         """
-        if element_wise and groupby is not None:
-            raise SchemaInitError("Cannot use groupby when element_wise=True.")
         self.fn = fn
         self.element_wise = element_wise
         self.error = error
         self.n_failure_cases = n_failure_cases
-
-        if groupby is None and groups is not None:
-            raise ValueError(
-                "`groupby` argument needs to be provided when `groups` "
-                "argument is defined")
-
-        if isinstance(groupby, str):
-            groupby = [groupby]
         self.groupby = groupby
-        if isinstance(groups, str):
-            groups = [groups]
         self.groups = groups
+        
+        # Normalize groupby to list if it's a string
+        if isinstance(self.groupby, str):
+            self.groupby = [self.groupby]
 
     @staticmethod
     def _check_groupby(column_name, df):
@@ -109,17 +101,14 @@ class Check(object):
         :param pd.DataFrame df: The dataframe to be checked
 
         """
-        return df.groupby(column_name)
+        return column_name in df.columns
 
     @property
     def error_message(self):
+        return self.error
 
-        if self.error:
-            return "%s: %s" % (self.fn.__name__, self.error)
-        return "%s" % self.fn.__name__
-
-    def vectorized_error_message(
-            self, parent_schema, check_index, failure_cases):
+    def vectorized_error_message(self, parent_schema, check_index,
+        failure_cases):
         """Constructs an error message when an element-wise validator fails.
 
         :param parent_schema: The schema object that is being checked and that
@@ -129,12 +118,12 @@ class Check(object):
             validator.
 
         """
-        return (
-                "%s failed element-wise validator %d:\n"
-                "%s\nfailure cases:\n%s" %
-                (parent_schema, check_index,
-                 self.error_message,
-                 self._format_failure_cases(failure_cases)))
+        if self.error is not None:
+            return self.error
+        
+        failure_cases_str = self._format_failure_cases(failure_cases)
+        schema_name = getattr(parent_schema, '_name', 'series')
+        return f"<Check {check_index}> failure cases:\n{failure_cases_str}"
 
     def generic_error_message(self, parent_schema, check_index):
         """Constructs an error message when a check validator fails.
@@ -144,8 +133,11 @@ class Check(object):
         :param check_index: The validator that failed.
 
         """
-        return "%s failed series validator %d: %s" % \
-               (parent_schema, check_index, self.error_message)
+        if self.error is not None:
+            return self.error
+        
+        schema_name = getattr(parent_schema, '_name', 'series')
+        return f"<Check {check_index}> failed for {schema_name}"
 
     def _format_failure_cases(self, failure_cases):
         """Constructs readable error messages for vectorized_error_message.
@@ -154,19 +146,11 @@ class Check(object):
             validator.
 
         """
-        failure_cases = (
-            failure_cases
-            .rename("failure_case")
-            .reset_index()
-            .groupby("failure_case").index.agg([list, len])
-            .rename(columns={"list": "index", "len": "count"})
-            .sort_values("count", ascending=False)
-        )
-        self.failure_cases = failure_cases
-        if self.n_failure_cases is None:
-            return failure_cases
-        else:
-            return failure_cases.head(self.n_failure_cases)
+        if isinstance(failure_cases, pd.Series):
+            if self.n_failure_cases is not None:
+                failure_cases = failure_cases.head(self.n_failure_cases)
+            return str(failure_cases.to_dict())
+        return str(failure_cases)
 
     def prepare_input(self, series, dataframe):
         """Used by Column.__call__ to prepare series/SeriesGroupBy input.
@@ -180,33 +164,31 @@ class Check(object):
             and `_vectorized_series_check`
 
         """
-        if dataframe is None or self.groupby is None:
+        if self.groupby is None:
             return series
-        elif isinstance(self.groupby, list):
-            groupby_obj = (
-                pd.concat([series, dataframe[self.groupby]], axis=1)
-                .groupby(self.groupby)[series.name]
-            )
-        elif callable(self.groupby):
-            groupby_obj = self.groupby(
-                pd.concat([series, dataframe], axis=1))[series.name]
+        
+        # Reconstruct the full dataframe for groupby operations
+        full_df = dataframe.copy()
+        full_df[series.name] = series
+        
+        if callable(self.groupby):
+            # If groupby is a callable, apply it to the dataframe
+            grouped = self.groupby(full_df)
+            grouped_series = grouped[series.name]
         else:
-            raise TypeError("Type %s not recognized for `groupby` argument.")
-
-        if self.groups is None:
-            return {g: s for g, s in groupby_obj}
-
-        group_keys = set(g for g, _ in groupby_obj)
-        invalid_groups = [g for g in self.groups if g not in group_keys]
-        if invalid_groups:
-            raise KeyError(
-                "groups %s provided in `groups` argument not a valid group "
-                "key. Valid group keys: %s" % (invalid_groups, group_keys))
-        fn_input = {}
-        for group, series in groupby_obj:
-            if group in self.groups:
-                fn_input[group] = series
-        return fn_input
+            # If groupby is a list of column names
+            grouped_series = full_df.groupby(self.groupby)[series.name]
+        
+        # Convert to dictionary format expected by check functions
+        check_obj = {}
+        for name, group in grouped_series:
+            check_obj[name] = group
+        
+        # Filter to specified groups if provided
+        if self.groups is not None:
+            check_obj = {k: v for k, v in check_obj.items() if k in self.groups}
+        
+        return check_obj
 
     def _vectorized_series_check(self, parent_schema, check_index, check_obj):
         """Perform a vectorized check on a series.
@@ -218,40 +200,61 @@ class Check(object):
             `_check_fn` and `_vectorized_series_check`
 
         """
-        val_result = self.fn(check_obj)
-        if isinstance(val_result, pd.Series):
-            if not val_result.dtype == PandasDtype.Bool.value:
-                raise TypeError(
-                    "validator %d: %s must return bool or Series of type "
-                    "bool, found %s" %
-                    (check_index, self.fn.__name__, val_result.dtype))
-            if val_result.all():
-                return True
-            elif isinstance(check_obj, dict) or \
-                    check_obj.shape[0] != val_result.shape[0] or \
-                    (check_obj.index != val_result.index).all():
-                raise SchemaError(
-                    self.generic_error_message(parent_schema, check_index))
-            else:
-                raise SchemaError(self.vectorized_error_message(
-                    parent_schema, check_index, check_obj[~val_result]))
+        if isinstance(check_obj, dict):
+            # Grouped case - apply function to each group
+            results = []
+            for group_name, group_series in check_obj.items():
+                if self.element_wise:
+                    group_result = group_series.apply(self.fn)
+                    if not group_result.all():
+                        failure_cases = group_series[~group_result]
+                        raise SchemaError(
+                            self.vectorized_error_message(
+                                parent_schema, check_index, failure_cases))
+                    results.append(True)
+                else:
+                    group_result = self.fn(group_series)
+                    if isinstance(group_result, pd.Series):
+                        if not group_result.all():
+                            failure_cases = group_series[~group_result]
+                            raise SchemaError(
+                                self.vectorized_error_message(
+                                    parent_schema, check_index, failure_cases))
+                        results.append(True)
+                    else:
+                        if not group_result:
+                            raise SchemaError(
+                                self.generic_error_message(parent_schema, check_index))
+                        results.append(group_result)
+            return all(results)
         else:
-            if val_result:
-                return True
-            raise SchemaError(
-                self.generic_error_message(parent_schema, check_index))
+            # Single series case
+            if self.element_wise:
+                result = check_obj.apply(self.fn)
+                if isinstance(result, pd.Series):
+                    if not result.all():
+                        failure_cases = check_obj[~result]
+                        raise SchemaError(
+                            self.vectorized_error_message(
+                                parent_schema, check_index, failure_cases))
+                    return True
+                return result
+            else:
+                result = self.fn(check_obj)
+                if isinstance(result, pd.Series):
+                    if not result.all():
+                        failure_cases = check_obj[~result]
+                        raise SchemaError(
+                            self.vectorized_error_message(
+                                parent_schema, check_index, failure_cases))
+                    return True
+                elif not result:
+                    raise SchemaError(
+                        self.generic_error_message(parent_schema, check_index))
+                return result
 
     def __call__(self, parent_schema, check_index, check_obj):
-        _vcheck = partial(
-            self._vectorized_series_check, parent_schema, check_index)
-        if self.element_wise:
-            val_result = check_obj.map(self.fn)
-            if val_result.all():
-                return True
-            raise SchemaError(self.vectorized_error_message(
-                parent_schema, check_index, check_obj[~val_result]))
-        elif isinstance(check_obj, (pd.Series, dict)):
-            return _vcheck(check_obj)
+        return self._vectorized_series_check(parent_schema, check_index, check_obj)
 
 
 class Hypothesis(Check):
