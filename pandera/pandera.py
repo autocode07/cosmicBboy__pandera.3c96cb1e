@@ -522,7 +522,7 @@ class DataFrameSchema(object):
         return dataframe
 
 
-class SeriesSchemaBase(object):
+class SeriesSchemaBase():
     """Base series validator object."""
 
     def __init__(self, pandas_dtype, checks=None, nullable=False,
