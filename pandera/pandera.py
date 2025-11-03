@@ -553,12 +553,6 @@ class SeriesSchemaBase(object):
         self._checks = checks
         self._name = name
 
-        for check in self._checks:
-            if check.groupby is not None and not isinstance(self, Column):
-                raise SchemaInitError(
-                    "Can only use `groupby` with a pandera.Column, found %s" %
-                    type(self))
-
     def __call__(self, series, dataframe=None):
         """Validate a series."""
         if series.name != self._name:
