@@ -745,10 +745,6 @@ def _get_fn_argnames(fn):
         arg_spec_args = inspect.getfullargspec(fn).args
     else:
         arg_spec_args = inspect.getargspec(fn).args
-
-    if inspect.ismethod(fn) and arg_spec_args[0] == "self":
-        # don't include "self" argument
-        arg_spec_args = arg_spec_args[1:]
     return arg_spec_args
 
 
