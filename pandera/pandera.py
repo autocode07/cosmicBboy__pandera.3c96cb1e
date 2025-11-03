@@ -726,11 +726,8 @@ class Column(SeriesSchemaBase):
         return series.astype(_dtype)
 
     def __call__(self, df):
-        if self._name is None:
-            raise RuntimeError(
-                "need to `set_name` of column before calling it.")
-        return super(Column, self).__call__(
-            df[self._name], df.drop(self._name, axis=1))
+        """TODO: Implement this function"""
+        pass
 
     def __repr__(self):
         if isinstance(self._pandas_dtype, PandasDtype):
