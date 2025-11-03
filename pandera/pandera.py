@@ -154,14 +154,6 @@ class Check(object):
             validator.
 
         """
-        failure_cases = (
-            failure_cases
-            .rename("failure_case")
-            .reset_index()
-            .groupby("failure_case").index.agg([list, len])
-            .rename(columns={"list": "index", "len": "count"})
-            .sort_values("count", ascending=False)
-        )
         self.failure_cases = failure_cases
         if self.n_failure_cases is None:
             return failure_cases
