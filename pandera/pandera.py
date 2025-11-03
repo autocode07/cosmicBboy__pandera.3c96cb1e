@@ -259,6 +259,40 @@ class Hypothesis(Check):
     grouped by another column
     """
 
+    @staticmethod
+    def relationships(relationship):
+        """Impose a relationship on a supplied Test function.
+
+        :param relationship: Represents what relationship conditions are
+            imposed on the hypothesis test. A function or lambda function can
+            be supplied. If a string is provided, a lambda function will be
+            returned from Hypothesis.relationships. Available relationships
+            are: "greater_than", "less_than", "not_equal"
+        :type relationship: str|callable
+
+        """
+        if isinstance(relationship, str):
+            try:
+                relationship = {
+                    "greater_than": (lambda stat, pvalue, alpha:
+                                     stat > 0 and pvalue / 2 < alpha),
+                    "less_than": (lambda stat, pvalue, alpha:
+                                  stat < 0 and pvalue / 2 < alpha),
+                    "not_equal": (lambda stat, pvalue, alpha:
+                                  pvalue < alpha),
+                }[relationship]
+            except SchemaError:
+                raise SchemaError(
+                    "The relationship %s isn't a built in method"
+                    % relationship
+                )
+        elif not callable(relationship):
+            raise ValueError(
+                "expected relationship to be str or callable, found %s" % type(
+                    relationship)
+            )
+        return relationship
+
     def __init__(self, test, relationship, groupby=None, groups=None,
                  test_kwargs=None, relationship_kwargs=None):
         """Initialises hypothesis to perform a hypothesis test on a Column.
@@ -298,40 +332,6 @@ class Hypothesis(Check):
                                     **relationship_kwargs)
         super(Hypothesis, self).__init__(
             self._check_fn, element_wise=False, groupby=groupby, groups=groups)
-
-    @staticmethod
-    def relationships(relationship):
-        """Impose a relationship on a supplied Test function.
-
-        :param relationship: Represents what relationship conditions are
-            imposed on the hypothesis test. A function or lambda function can
-            be supplied. If a string is provided, a lambda function will be
-            returned from Hypothesis.relationships. Available relationships
-            are: "greater_than", "less_than", "not_equal"
-        :type relationship: str|callable
-
-        """
-        if isinstance(relationship, str):
-            try:
-                relationship = {
-                    "greater_than": (lambda stat, pvalue, alpha:
-                                     stat > 0 and pvalue / 2 < alpha),
-                    "less_than": (lambda stat, pvalue, alpha:
-                                  stat < 0 and pvalue / 2 < alpha),
-                    "not_equal": (lambda stat, pvalue, alpha:
-                                  pvalue < alpha),
-                }[relationship]
-            except SchemaError:
-                raise SchemaError(
-                    "The relationship %s isn't a built in method"
-                    % relationship
-                )
-        elif not callable(relationship):
-            raise ValueError(
-                "expected relationship to be str or callable, found %s" % type(
-                    relationship)
-            )
-        return relationship
 
     def _check_fn(self, check_obj):
         """Creates a function fn which is checked via the Check parent class.
