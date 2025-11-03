@@ -340,13 +340,37 @@ class Hypothesis(Check):
             `_check_fn` and `_vectorized_series_check`
 
         """
-        if self.groupby is None:
-            # one-sample case where no groupby argument supplied, apply to
-            # entire column
-            return self.relationship(*self.test(check_obj))
+        if isinstance(check_obj, dict):
+            # Handle grouped data - apply test to the groups
+            group_values = list(check_obj.values())
+            if len(group_values) < 2:
+                raise SchemaError("Hypothesis test requires at least 2 groups")
+        
+            # Apply the test to the grouped data
+            test_result = self.test(*group_values)
+        
+            # Extract statistic and p-value from test result
+            if hasattr(test_result, 'statistic') and hasattr(test_result, 'pvalue'):
+                stat, pvalue = test_result.statistic, test_result.pvalue
+            else:
+                # Handle case where test returns tuple (stat, pvalue)
+                stat, pvalue = test_result[:2]
+        
+            # Apply the relationship function to determine if test passes
+            return self.relationship(stat, pvalue)
         else:
-            return self.relationship(*self.test(*[check_obj.get(g)
-                                                  for g in self.groups]))
+            # Handle single series - apply test directly
+            test_result = self.test(check_obj)
+        
+            # Extract statistic and p-value from test result
+            if hasattr(test_result, 'statistic') and hasattr(test_result, 'pvalue'):
+                stat, pvalue = test_result.statistic, test_result.pvalue
+            else:
+                # Handle case where test returns tuple (stat, pvalue)
+                stat, pvalue = test_result[:2]
+        
+            # Apply the relationship function to determine if test passes
+            return self.relationship(stat, pvalue)
 
     @classmethod
     def two_sample_ttest(cls, groupby, groups, relationship, alpha=None,
