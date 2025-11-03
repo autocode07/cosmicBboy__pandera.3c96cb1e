@@ -340,13 +340,6 @@ class Hypothesis(Check):
             `_check_fn` and `_vectorized_series_check`
 
         """
-        if self.groupby is None:
-            # one-sample case where no groupby argument supplied, apply to
-            # entire column
-            return self.relationship(*self.test(check_obj))
-        else:
-            return self.relationship(*self.test(*[check_obj.get(g)
-                                                  for g in self.groups]))
 
     @classmethod
     def two_sample_ttest(cls, groupby, groups, relationship, alpha=None,
