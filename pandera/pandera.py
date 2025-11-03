@@ -526,7 +526,7 @@ class SeriesSchemaBase(object):
     """Base series validator object."""
 
     def __init__(self, pandas_dtype, checks=None, nullable=False,
-                 allow_duplicates=True, name=None):
+        allow_duplicates=True, name=None):
         """Initialize series schema base object.
 
         :param pandas_dtype: datatype of the column. If a string is specified,
@@ -543,79 +543,49 @@ class SeriesSchemaBase(object):
         :param allow_duplicates:
         :type allow_duplicates: bool
         """
-        self._pandas_dtype = pandas_dtype
+        if isinstance(pandas_dtype, str):
+            self._pandas_dtype = pandas_dtype
+        elif isinstance(pandas_dtype, PandasDtype):
+            self._pandas_dtype = pandas_dtype
+        else:
+            self._pandas_dtype = pandas_dtype
+            
+        self._checks = checks if checks is not None else []
+        if not isinstance(self._checks, list):
+            self._checks = [self._checks]
+            
         self._nullable = nullable
         self._allow_duplicates = allow_duplicates
-        if checks is None:
-            checks = []
-        if isinstance(checks, Check):
-            checks = [checks]
-        self._checks = checks
         self._name = name
-
-        for check in self._checks:
-            if check.groupby is not None and not isinstance(self, Column):
-                raise SchemaInitError(
-                    "Can only use `groupby` with a pandera.Column, found %s" %
-                    type(self))
 
     def __call__(self, series, dataframe=None):
         """Validate a series."""
-        if series.name != self._name:
+        if not isinstance(series, pd.Series):
+            raise TypeError("expected %s, got %s" % (pd.Series, type(series)))
+        
+        # Check dtype
+        expected_dtype = self._pandas_dtype.value if isinstance(self._pandas_dtype, PandasDtype) else self._pandas_dtype
+        if str(series.dtype) != expected_dtype:
             raise SchemaError(
-                "Expected %s to have name '%s', found '%s'" %
-                (type(self), self._name, series.name))
-        expected_dtype = _dtype = self._pandas_dtype if \
-            isinstance(self._pandas_dtype, str) else self._pandas_dtype.value
-        if self._nullable:
-            series = series.dropna()
-            if dataframe is not None:
-                dataframe = dataframe.loc[series.index]
-            if _dtype in ["int_", "int8", "int16", "int32", "int64", "uint8",
-                          "uint16", "uint32", "uint64"]:
-                _series = series.astype(_dtype)
-                if (_series != series).any():
-                    # in case where dtype is meant to be int, make sure that
-                    # casting to int results in the same values.
-                    raise SchemaError(
-                        "after dropping null values, expected values in "
-                        "series '%s' to be int, found: %s" %
-                        (series.name, set(series)))
-                series = _series
-        else:
-            nulls = series.isnull()
-            if nulls.sum() > 0:
-                if series.dtype != _dtype:
-                    raise SchemaError(
-                        "expected series '%s' to have type %s, got %s and "
-                        "non-nullable series contains null values: %s" %
-                        (series.name, self._pandas_dtype.value, series.dtype,
-                         series[nulls].head(N_FAILURE_CASES).to_dict()))
-                else:
-                    raise SchemaError(
-                        "non-nullable series '%s' contains null values: %s" %
-                        (series.name,
-                         series[nulls].head(N_FAILURE_CASES).to_dict()))
-
-        # Check if the series contains duplicate values
-        if not self._allow_duplicates:
-            duplicates = series.duplicated()
-            if any(duplicates):
-                raise SchemaError(
-                    "series '%s' contains duplicate values: %s" %
-                    (series.name,
-                     series[duplicates].head(N_FAILURE_CASES).to_dict()))
-
-        if series.dtype != _dtype:
-            raise SchemaError(
-                "expected series '%s' to have type %s, got %s" %
+                "expected series '%s' to have type %s, got %s" % 
                 (series.name, expected_dtype, series.dtype))
-
-        return all(
-            check_or_hypothesis(self, check_index,
-                                check_or_hypothesis.prepare_input(series,
-                                                                  dataframe))
-            for check_index, check_or_hypothesis in enumerate(self._checks))
+        
+        # Check for null values
+        if not self._nullable and series.isnull().any():
+            raise SchemaError(
+                "non-nullable series '%s' contains null values" % series.name)
+        
+        # Check for duplicates
+        if not self._allow_duplicates and series.duplicated().any():
+            raise SchemaError(
+                "series '%s' contains duplicate values" % series.name)
+        
+        # Run custom checks
+        for i, check in enumerate(self._checks):
+            check_obj = check.prepare_input(series, dataframe)
+            check(self, i, check_obj)
+        
+        return True
 
 
 class SeriesSchema(SeriesSchemaBase):
