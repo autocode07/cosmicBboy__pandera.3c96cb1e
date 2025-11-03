@@ -842,8 +842,8 @@ def check_output(schema, obj_getter=None):
             schema.validate(obj)
         except SchemaError as e:
             raise SchemaError(
-                "error in check_output decorator of function '%s': %s" %
-                (fn.__name__, e))
+                (fn.__name__, e) %
+                "error in check_output decorator of function '%s': %s")
 
         return out
 
