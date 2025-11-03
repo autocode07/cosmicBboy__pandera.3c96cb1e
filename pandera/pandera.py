@@ -350,8 +350,7 @@ class Hypothesis(Check):
 
     @classmethod
     def two_sample_ttest(cls, groupby, groups, relationship, alpha=None,
-                         relationship_kwargs=None, equal_var=True,
-                         test_kwargs=None):
+        relationship_kwargs=None, equal_var=True, test_kwargs=None):
         """Calculate a T-test for the means of two Columns.
 
         This reuses the scipy.stats.ttest_ind to perfom a two-sided test for
@@ -397,40 +396,26 @@ class Hypothesis(Check):
             be supplied to the test.
 
         """
-        if len(groups) != 2:
-            raise SchemaError(
-                "The two sample ttest only works when len(groups)=2, but "
-                "len(%s)= %s" % (groups, len(groups))
-            )
-
+        if groups is None or len(groups) != 2:
+            raise ValueError("Two sample t-test requires exactly 2 groups")
+    
+        # Prepare relationship kwargs
         if relationship_kwargs is None:
             relationship_kwargs = {}
+        if alpha is not None:
+            relationship_kwargs['alpha'] = alpha
+    
+        # Prepare test kwargs
         if test_kwargs is None:
             test_kwargs = {}
-        # handle alpha as an argument on it's own or in relationship_kwargs:
-        if alpha is not None:
-            if "alpha" in relationship_kwargs:
-                raise SchemaError(
-                    "it is ambiguous to specify alpha in the function"
-                    "signature and relationship_kwargs"
-                )
-            relationship_kwargs["alpha"] = alpha
-        else:
-            relationship_kwargs = relationship_kwargs
-
-        # handle equal_var as an argument on it's own or in test_kwargs:
-        if equal_var is not None:
-            if "equal_var" in test_kwargs:
-                raise SchemaError(
-                    "equal_var has been set in both the function signature and"
-                    "test_kwargs, it should be specified only once"
-                )
-            test_kwargs["equal_var"] = equal_var
-        else:
-            test_kwargs = test_kwargs
-
+        test_kwargs['equal_var'] = equal_var
+    
+        # Create test function that takes two series and returns (statistic, pvalue)
+        def ttest_func(series1, series2):
+            return stats.ttest_ind(series1, series2, equal_var=equal_var)
+    
         return cls(
-            test=stats.ttest_ind,
+            test=ttest_func,
             relationship=relationship,
             groupby=groupby,
             groups=groups,
