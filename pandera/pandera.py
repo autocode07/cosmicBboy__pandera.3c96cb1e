@@ -208,39 +208,6 @@ class Check(object):
                 fn_input[group] = series
         return fn_input
 
-    def _vectorized_series_check(self, parent_schema, check_index, check_obj):
-        """Perform a vectorized check on a series.
-
-        :param parent_schema: The schema object that is being checked and that
-            was inherited from the parent class.
-        :param check_index: The validator to check the series for
-        :param dict check_obj: a dictionary of pd.Series to be used by
-            `_check_fn` and `_vectorized_series_check`
-
-        """
-        val_result = self.fn(check_obj)
-        if isinstance(val_result, pd.Series):
-            if not val_result.dtype == PandasDtype.Bool.value:
-                raise TypeError(
-                    "validator %d: %s must return bool or Series of type "
-                    "bool, found %s" %
-                    (check_index, self.fn.__name__, val_result.dtype))
-            if val_result.all():
-                return True
-            elif isinstance(check_obj, dict) or \
-                    check_obj.shape[0] != val_result.shape[0] or \
-                    (check_obj.index != val_result.index).all():
-                raise SchemaError(
-                    self.generic_error_message(parent_schema, check_index))
-            else:
-                raise SchemaError(self.vectorized_error_message(
-                    parent_schema, check_index, check_obj[~val_result]))
-        else:
-            if val_result:
-                return True
-            raise SchemaError(
-                self.generic_error_message(parent_schema, check_index))
-
     def __call__(self, parent_schema, check_index, check_obj):
         _vcheck = partial(
             self._vectorized_series_check, parent_schema, check_index)
