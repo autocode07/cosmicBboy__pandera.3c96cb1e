@@ -527,6 +527,16 @@ class SeriesSchemaBase(object):
 
     def __init__(self, pandas_dtype, checks=None, nullable=False,
                  allow_duplicates=True, name=None):
+        self._pandas_dtype = pandas_dtype
+        self._checks = checks
+
+        for check in self._checks:
+            if check.groupby is not None and not isinstance(self, Column):
+                raise SchemaInitError(
+                    "Can only use `groupby` with a pandera.Column, found %s" %
+                    type(self))
+        self._name = name
+        self._allow_duplicates = allow_duplicates
         """Initialize series schema base object.
 
         :param pandas_dtype: datatype of the column. If a string is specified,
@@ -543,21 +553,11 @@ class SeriesSchemaBase(object):
         :param allow_duplicates:
         :type allow_duplicates: bool
         """
-        self._pandas_dtype = pandas_dtype
-        self._nullable = nullable
-        self._allow_duplicates = allow_duplicates
-        if checks is None:
-            checks = []
         if isinstance(checks, Check):
             checks = [checks]
-        self._checks = checks
-        self._name = name
-
-        for check in self._checks:
-            if check.groupby is not None and not isinstance(self, Column):
-                raise SchemaInitError(
-                    "Can only use `groupby` with a pandera.Column, found %s" %
-                    type(self))
+        if checks is None:
+            checks = []
+        self._nullable = nullable
 
     def __call__(self, series, dataframe=None):
         """Validate a series."""
