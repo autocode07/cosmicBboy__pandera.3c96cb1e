@@ -45,6 +45,83 @@ N_FAILURE_CASES = 10
 
 class Check(object):
 
+    def generic_error_message(self, parent_schema, check_index):
+        """Constructs an error message when a check validator fails.
+
+        :param parent_schema: The schema object that is being checked and that
+            was inherited from the parent class.
+        :param check_index: The validator that failed.
+
+        """
+        return "%s failed series validator %d: %s" % \
+               (parent_schema, check_index, self.error_message)
+
+    def __call__(self, parent_schema, check_index, check_obj):
+        _vcheck = partial(
+            self._vectorized_series_check, parent_schema, check_index)
+        if self.element_wise:
+            val_result = check_obj.map(self.fn)
+            if val_result.all():
+                return True
+            raise SchemaError(self.vectorized_error_message(
+                parent_schema, check_index, check_obj[~val_result]))
+        elif isinstance(check_obj, (pd.Series, dict)):
+            return _vcheck(check_obj)
+
+    def _vectorized_series_check(self, parent_schema, check_index, check_obj):
+        """Perform a vectorized check on a series.
+
+        :param parent_schema: The schema object that is being checked and that
+            was inherited from the parent class.
+        :param check_index: The validator to check the series for
+        :param dict check_obj: a dictionary of pd.Series to be used by
+            `_check_fn` and `_vectorized_series_check`
+
+        """
+        val_result = self.fn(check_obj)
+        if isinstance(val_result, pd.Series):
+            if not val_result.dtype == PandasDtype.Bool.value:
+                raise TypeError(
+                    "validator %d: %s must return bool or Series of type "
+                    "bool, found %s" %
+                    (check_index, self.fn.__name__, val_result.dtype))
+            if val_result.all():
+                return True
+            elif isinstance(check_obj, dict) or \
+                    check_obj.shape[0] != val_result.shape[0] or \
+                    (check_obj.index != val_result.index).all():
+                raise SchemaError(
+                    self.generic_error_message(parent_schema, check_index))
+            else:
+                raise SchemaError(self.vectorized_error_message(
+                    parent_schema, check_index, check_obj[~val_result]))
+        else:
+            if val_result:
+                return True
+            raise SchemaError(
+                self.generic_error_message(parent_schema, check_index))
+
+    def _format_failure_cases(self, failure_cases):
+        """Constructs readable error messages for vectorized_error_message.
+
+        :param failure_cases: The failure cases encountered by the element-wise
+            validator.
+
+        """
+        failure_cases = (
+            failure_cases
+            .rename("failure_case")
+            .reset_index()
+            .groupby("failure_case").index.agg([list, len])
+            .rename(columns={"list": "index", "len": "count"})
+            .sort_values("count", ascending=False)
+        )
+        self.failure_cases = failure_cases
+        if self.n_failure_cases is None:
+            return failure_cases
+        else:
+            return failure_cases.head(self.n_failure_cases)
+
     def __init__(self, fn, element_wise=False, error=None, n_failure_cases=10,
                  groupby=None, groups=None):
         """Check object applies function element-wise or series-wise
@@ -100,74 +177,6 @@ class Check(object):
             groups = [groups]
         self.groups = groups
 
-    @staticmethod
-    def _check_groupby(column_name, df):
-        """Checks if a groupby can be performed on a column in a dataframe.
-
-        :param str column_name: The column to be checked if it can be used in a
-            groupby
-        :param pd.DataFrame df: The dataframe to be checked
-
-        """
-        return df.groupby(column_name)
-
-    @property
-    def error_message(self):
-
-        if self.error:
-            return "%s: %s" % (self.fn.__name__, self.error)
-        return "%s" % self.fn.__name__
-
-    def vectorized_error_message(
-            self, parent_schema, check_index, failure_cases):
-        """Constructs an error message when an element-wise validator fails.
-
-        :param parent_schema: The schema object that is being checked and that
-            was inherited from the parent class.
-        :param check_index: The validator that failed.
-        :param failure_cases: The failure cases encountered by the element-wise
-            validator.
-
-        """
-        return (
-                "%s failed element-wise validator %d:\n"
-                "%s\nfailure cases:\n%s" %
-                (parent_schema, check_index,
-                 self.error_message,
-                 self._format_failure_cases(failure_cases)))
-
-    def generic_error_message(self, parent_schema, check_index):
-        """Constructs an error message when a check validator fails.
-
-        :param parent_schema: The schema object that is being checked and that
-            was inherited from the parent class.
-        :param check_index: The validator that failed.
-
-        """
-        return "%s failed series validator %d: %s" % \
-               (parent_schema, check_index, self.error_message)
-
-    def _format_failure_cases(self, failure_cases):
-        """Constructs readable error messages for vectorized_error_message.
-
-        :param failure_cases: The failure cases encountered by the element-wise
-            validator.
-
-        """
-        failure_cases = (
-            failure_cases
-            .rename("failure_case")
-            .reset_index()
-            .groupby("failure_case").index.agg([list, len])
-            .rename(columns={"list": "index", "len": "count"})
-            .sort_values("count", ascending=False)
-        )
-        self.failure_cases = failure_cases
-        if self.n_failure_cases is None:
-            return failure_cases
-        else:
-            return failure_cases.head(self.n_failure_cases)
-
     def prepare_input(self, series, dataframe):
         """Used by Column.__call__ to prepare series/SeriesGroupBy input.
 
@@ -208,50 +217,41 @@ class Check(object):
                 fn_input[group] = series
         return fn_input
 
-    def _vectorized_series_check(self, parent_schema, check_index, check_obj):
-        """Perform a vectorized check on a series.
+    @staticmethod
+    def _check_groupby(column_name, df):
+        """Checks if a groupby can be performed on a column in a dataframe.
+
+        :param str column_name: The column to be checked if it can be used in a
+            groupby
+        :param pd.DataFrame df: The dataframe to be checked
+
+        """
+        return df.groupby(column_name)
+
+    @property
+    def error_message(self):
+
+        if self.error:
+            return "%s: %s" % (self.fn.__name__, self.error)
+        return "%s" % self.fn.__name__
+
+    def vectorized_error_message(
+            self, parent_schema, check_index, failure_cases):
+        """Constructs an error message when an element-wise validator fails.
 
         :param parent_schema: The schema object that is being checked and that
             was inherited from the parent class.
-        :param check_index: The validator to check the series for
-        :param dict check_obj: a dictionary of pd.Series to be used by
-            `_check_fn` and `_vectorized_series_check`
+        :param check_index: The validator that failed.
+        :param failure_cases: The failure cases encountered by the element-wise
+            validator.
 
         """
-        val_result = self.fn(check_obj)
-        if isinstance(val_result, pd.Series):
-            if not val_result.dtype == PandasDtype.Bool.value:
-                raise TypeError(
-                    "validator %d: %s must return bool or Series of type "
-                    "bool, found %s" %
-                    (check_index, self.fn.__name__, val_result.dtype))
-            if val_result.all():
-                return True
-            elif isinstance(check_obj, dict) or \
-                    check_obj.shape[0] != val_result.shape[0] or \
-                    (check_obj.index != val_result.index).all():
-                raise SchemaError(
-                    self.generic_error_message(parent_schema, check_index))
-            else:
-                raise SchemaError(self.vectorized_error_message(
-                    parent_schema, check_index, check_obj[~val_result]))
-        else:
-            if val_result:
-                return True
-            raise SchemaError(
-                self.generic_error_message(parent_schema, check_index))
-
-    def __call__(self, parent_schema, check_index, check_obj):
-        _vcheck = partial(
-            self._vectorized_series_check, parent_schema, check_index)
-        if self.element_wise:
-            val_result = check_obj.map(self.fn)
-            if val_result.all():
-                return True
-            raise SchemaError(self.vectorized_error_message(
-                parent_schema, check_index, check_obj[~val_result]))
-        elif isinstance(check_obj, (pd.Series, dict)):
-            return _vcheck(check_obj)
+        return (
+                "%s failed element-wise validator %d:\n"
+                "%s\nfailure cases:\n%s" %
+                (parent_schema, check_index,
+                 self.error_message,
+                 self._format_failure_cases(failure_cases)))
 
 
 class Hypothesis(Check):
