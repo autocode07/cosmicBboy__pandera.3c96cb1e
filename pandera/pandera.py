@@ -621,7 +621,7 @@ class SeriesSchemaBase(object):
 class SeriesSchema(SeriesSchemaBase):
 
     def __init__(self, pandas_dtype, checks=None, nullable=False,
-                 allow_duplicates=True, name=None):
+        allow_duplicates=True, name=None):
         """Initialize series schema object.
 
         :param pandas_dtype: datatype of the column. If a string is specified,
@@ -638,8 +638,11 @@ class SeriesSchema(SeriesSchemaBase):
         :param allow_duplicates:
         :type allow_duplicates: bool
         """
-        super(SeriesSchema, self).__init__(
-            pandas_dtype, checks, nullable, allow_duplicates, name)
+        self.pandas_dtype = pandas_dtype
+        self.checks = checks if checks is not None else []
+        self.nullable = nullable
+        self.allow_duplicates = allow_duplicates
+        self.name = name
 
     def validate(self, series):
         """Check if all values in a series have a corresponding column in the
