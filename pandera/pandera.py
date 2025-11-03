@@ -439,7 +439,7 @@ class Hypothesis(Check):
         )
 
 
-class DataFrameSchema(object):
+class DataFrameSchema():
     """A light-weight pandas DataFrame validator."""
 
     def __init__(
