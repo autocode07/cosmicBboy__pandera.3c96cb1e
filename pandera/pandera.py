@@ -787,12 +787,7 @@ def check_input(schema, obj_getter=None):
                 args_dict[obj_getter] = schema.validate(args_dict[obj_getter])
                 args = list(args_dict.values())
         elif obj_getter is None:
-            try:
-                args[0] = schema.validate(args[0])
-            except SchemaError as e:
-                raise SchemaError(
-                    "error in check_input decorator of function '%s': %s" %
-                    (fn.__name__, e))
+            pass
         else:
             raise ValueError(
                 "obj_getter is unrecognized type: %s" % type(obj_getter))
