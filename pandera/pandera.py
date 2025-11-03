@@ -118,8 +118,7 @@ class Check(object):
             return "%s: %s" % (self.fn.__name__, self.error)
         return "%s" % self.fn.__name__
 
-    def vectorized_error_message(
-            self, parent_schema, check_index, failure_cases):
+    def vectorized_error_message(self, parent_schema, check_index, failure_cases):
         """Constructs an error message when an element-wise validator fails.
 
         :param parent_schema: The schema object that is being checked and that
@@ -129,12 +128,11 @@ class Check(object):
             validator.
 
         """
-        return (
-                "%s failed element-wise validator %d:\n"
-                "%s\nfailure cases:\n%s" %
-                (parent_schema, check_index,
-                 self.error_message,
-                 self._format_failure_cases(failure_cases)))
+        formatted_failure_cases = self._format_failure_cases(failure_cases)
+        failure_cases_str = formatted_failure_cases.to_string()
+    
+        return "%s failed element-wise validator %d: %s\nfailure cases:\n%s" % (
+            parent_schema, check_index, self.error_message, failure_cases_str)
 
     def generic_error_message(self, parent_schema, check_index):
         """Constructs an error message when a check validator fails.
